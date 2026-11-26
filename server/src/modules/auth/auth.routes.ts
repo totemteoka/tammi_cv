@@ -28,7 +28,12 @@ router.post('/otp/request', async (req, res, next) => {
       })
       .parse(req.body)
 
-    const code = env.NODE_ENV === 'production' ? String(Math.floor(100000 + Math.random() * 900000)) : env.OTP_DEV_CODE
+    // No SMS gateway yet → always OTP_DEV_CODE (default 123456).
+    // Set OTP_RANDOM=1 later when real SMS is wired.
+    const useRandom = process.env.OTP_RANDOM === '1' || process.env.OTP_RANDOM === 'true'
+    const code = useRandom
+      ? String(Math.floor(100000 + Math.random() * 900000))
+      : String(env.OTP_DEV_CODE || '123456').trim()
     const codeHash = await bcrypt.hash(code, 8)
     const expiresAt = new Date(Date.now() + OTP_TTL_MS)
 
@@ -51,6 +56,8 @@ router.post('/otp/request', async (req, res, next) => {
       select: { accountType: true },
     })
 
+    console.log(`[otp] ${body.phone} code=${code} random=${useRandom}`)
+
     res.json({
       success: true,
       data: {
@@ -58,8 +65,8 @@ router.post('/otp/request', async (req, res, next) => {
         accountType: body.accountType,
         existingAccountType: existing?.accountType ?? null,
         expiresInSec: Math.floor(OTP_TTL_MS / 1000),
-        // Dev only — never expose OTP in production responses
-        ...(env.NODE_ENV !== 'production' ? { devCode: code } : {}),
+        // Demo: show code in API response until SMS exists
+        ...(!useRandom ? { devCode: code } : {}),
       },
     })
   } catch (err) {

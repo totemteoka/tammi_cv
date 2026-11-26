@@ -18,6 +18,7 @@ JWT_SECRET=tammi-jobs-prod-$(Get-Random)-change-me
 JWT_EXPIRES_IN=7d
 CORS_ORIGIN=$PublicOrigin,http://164.68.110.85/tammi_cv,http://localhost:5173
 OTP_DEV_CODE=123456
+OTP_FIXED=1
 "@ | Set-Content -Path .env -Encoding UTF8
 npm install
 if ($LASTEXITCODE -ne 0) { throw "API npm install failed ($LASTEXITCODE)" }
