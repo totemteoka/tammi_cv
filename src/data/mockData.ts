@@ -1,5 +1,7 @@
 export type Job = {
   id: number
+  /** ID từ Tammi Jobs API (khi lấy từ server) */
+  apiId?: string
   title: string
   company: string
   logo: string
@@ -41,6 +43,8 @@ export const filterOptions: Record<FilterDimension, string[]> = {
 
 export type Company = {
   id: number
+  /** ID từ API FeaturedBrand */
+  apiId?: string
   name: string
   industry: string
   jobs: number
@@ -559,11 +563,11 @@ export const industries = [
 
 export const tools = [
   { title: 'Trắc nghiệm MBTI', desc: 'Khám phá tính cách nghề nghiệp', color: '#00B14F' },
-  { title: 'Trắc nghiệm MI', desc: 'Đánh giá đa trí tuệ', color: '#00ADEF' },
-  { title: 'TopCV Skills', desc: 'Đánh giá kỹ năng chuyên môn', color: '#F5A623' },
-  { title: 'Tính lương Gross - Net', desc: 'Quy đổi lương nhanh chóng', color: '#7B61FF' },
-  { title: 'Tính thuế TNCN', desc: 'Ước tính thuế thu nhập', color: '#E74C3C' },
-  { title: 'Tra cứu lương', desc: 'Khảo sát mức lương thị trường', color: '#16A085' },
+  { title: 'Trắc nghiệm MI', desc: 'Đánh giá đa trí tuệ', color: '#2EB6F0' },
+  { title: 'TopCV Skills', desc: 'Đánh giá kỹ năng chuyên môn', color: '#F0A020' },
+  { title: 'Tính lương Gross - Net', desc: 'Quy đổi lương nhanh chóng', color: '#7B5CFF' },
+  { title: 'Tính thuế TNCN', desc: 'Ước tính thuế thu nhập', color: '#E85A4F' },
+  { title: 'Tra cứu lương', desc: 'Khảo sát mức lương thị trường', color: '#1AAA9A' },
 ]
 
 export const awards = [

@@ -1,13 +1,20 @@
 {
-  "name": "tammicv",
+  "name": "tammi-jobs",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:web": "vite",
+    "dev:api": "npm run dev --prefix server",
+    "dev:all": "npm run dev:api & npm run dev:web",
     "build": "tsc -b && vite build",
+    "build:api": "npm run build --prefix server",
     "lint": "oxlint",
     "preview": "vite preview",
+    "db:push": "npm run db:push --prefix server",
+    "db:seed": "npm run db:seed --prefix server",
+    "db:studio": "npm run db:studio --prefix server",
     "deploy": "npm run build && node scripts/copy-404.mjs && npx --yes gh-pages -d dist -b gh-pages"
   },
   "dependencies": {

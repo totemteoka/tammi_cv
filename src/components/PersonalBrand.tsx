@@ -1,4 +1,11 @@
+import { Link } from 'react-router-dom'
 import { asset } from '../utils/asset'
+
+const quizzes = [
+  { to: '/cong-cu/mbti', label: 'MBTI' },
+  { to: '/cong-cu/mi', label: 'Đa trí tuệ' },
+  { to: '/cong-cu/skills', label: 'Kỹ năng' },
+]
 
 export default function PersonalBrand() {
   return (
@@ -15,9 +22,9 @@ export default function PersonalBrand() {
               <p className="brand-card__desc">
                 Hơn 50+ mẫu CV đẹp, chuẩn ATS giúp bạn gây ấn tượng với nhà tuyển dụng.
               </p>
-              <a href="#tao-cv-ngay" className="btn btn--primary">
+              <Link to="/mau-cv" className="btn btn--primary">
                 Tạo CV ngay
-              </a>
+              </Link>
             </div>
             <div className="brand-card__visual">
               <img src={asset('banners/banner-cv.jpg')} alt="CV Builder" />
@@ -31,25 +38,35 @@ export default function PersonalBrand() {
               <p className="brand-card__desc">
                 Khám phá tính cách, năng lực và định hướng nghề nghiệp phù hợp với bạn.
               </p>
-              <a href="#trac-nghiem" className="btn btn--primary" style={{ background: '#1a73e8' }}>
-                Làm trắc nghiệm
-              </a>
+              <div className="brand-card__actions">
+                <Link to="/cong-cu/mbti" className="btn btn--primary brand-card__btn-test">
+                  Làm trắc nghiệm
+                </Link>
+                <div className="brand-card__quiz-links">
+                  {quizzes.map((q) => (
+                    <Link key={q.to} to={q.to} className="brand-card__quiz-chip">
+                      {q.label}
+                    </Link>
+                  ))}
+                </div>
+              </div>
             </div>
             <div className="brand-card__visual">
               <img src={asset('banners/banner-test.jpg')} alt="Trắc nghiệm nghề nghiệp" />
             </div>
           </div>
 
-          <div className="brand-card brand-card--review">
+          <div className="brand-card brand-card--review" id="cv-review">
             <div className="brand-card__content">
               <div className="brand-card__label">CV Review</div>
               <h3 className="brand-card__title">Chuyên gia soi CV - Săn offer nhanh hơn</h3>
               <p className="brand-card__desc">
-                Nhận góp ý chi tiết từ chuyên gia tuyển dụng để CV của bạn nổi bật hơn.
+                Nhận góp ý chi tiết theo checklist tuyển dụng để CV của bạn nổi bật hơn trước khi nộp
+                hồ sơ.
               </p>
-              <a href="#cv-review" className="btn btn--primary" style={{ background: '#e85d4c' }}>
-                Đặt lịch review
-              </a>
+              <Link to="/cv-review" className="btn btn--primary brand-card__btn-review">
+                Soi CV ngay
+              </Link>
             </div>
             <div className="brand-card__visual">
               <img src={asset('banners/banner-review.jpg')} alt="CV Review" />

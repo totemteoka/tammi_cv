@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Heart,
   Lightbulb,
@@ -13,8 +14,13 @@ import {
   filterDimensions,
   filterJobs,
   filterOptions,
+  officeJobs,
   type FilterDimension,
+  type Job,
 } from '../data/mockData'
+import { ApiError, cvsApi, formatSalary, jobsApi, type ApiJob } from '../lib/api'
+import { useAuth } from '../lib/auth'
+import type { AuthMode } from './AuthModal'
 
 const PAGE_SIZE = 6
 
@@ -25,15 +31,130 @@ const badgeClass: Record<string, string> = {
   GẤP: 'badge--urgent',
 }
 
-export default function FeaturedJobs() {
+type Props = {
+  keyword?: string
+  city?: string
+  onOpenAuth?: (mode: AuthMode) => void
+}
+
+function mapApiJob(job: ApiJob): Job {
+  return {
+    id: Number.parseInt(job.id.replace(/\D/g, '').slice(-6) || '0', 10) || Date.now(),
+    apiId: job.id,
+    title: job.title,
+    company: job.employer.name,
+    logo:
+      job.employer.logoUrl ??
+      `https://ui-avatars.com/api/?name=${encodeURIComponent(job.employer.name.slice(0, 2))}&background=00B14F&color=fff&bold=true`,
+    salary: formatSalary(job.salaryMin, job.salaryMax),
+    location: job.city ?? job.locationLabel ?? 'Việt Nam',
+    type: 'office',
+    region: 'Khác',
+    category: job.category ?? 'Khác',
+    experience: job.experienceLevel ?? 'Tất cả',
+    salaryBand: 'Thoả thuận',
+    badges: job.employer.verificationStatus === 'Verified' ? ['NỔI BẬT'] : undefined,
+    verified: job.employer.verificationStatus === 'Verified',
+  }
+}
+
+export default function FeaturedJobs({ keyword = '', city = '', onOpenAuth }: Props) {
+  const { user } = useAuth()
   const [tab, setTab] = useState<'office' | 'general'>('office')
   const [dimension, setDimension] = useState<FilterDimension>('cities')
   const [chip, setChip] = useState('Ngẫu nhiên')
-  const [saved, setSaved] = useState<Set<number>>(new Set())
+  const [saved, setSaved] = useState<Set<string>>(new Set())
+  const [savingId, setSavingId] = useState<string | null>(null)
   const [page, setPage] = useState(1)
+  const [apiJobs, setApiJobs] = useState<Job[] | null>(null)
+  const [source, setSource] = useState<'api' | 'mock'>('api')
+  const [loading, setLoading] = useState(true)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    const run = async () => {
+      if (!user || user.accountType !== 'Candidate') {
+        setSaved(new Set())
+        return
+      }
+      try {
+        const data = await cvsApi.savedJobs()
+        if (cancelled) return
+        setSaved(new Set(data.items.map((i) => i.jobId)))
+      } catch {
+        if (!cancelled) setSaved(new Set())
+      }
+    }
+    void run()
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id, user?.accountType])
+
+  useEffect(() => {
+    let cancelled = false
+    const run = async () => {
+      setLoading(true)
+      try {
+        // Lấy TOÀN BỘ tin CMS gắn nổi bật — không đẩy chip lọc lên API
+        // (tránh chip «TP.HCM» làm mất tin Hà Nội vừa gắn nổi bật)
+        const data = await jobsApi.list({
+          keyword: keyword || undefined,
+          city: city || undefined,
+          featured: true,
+          sort: 'newest',
+          pageSize: 50,
+        })
+        if (cancelled) return
+        setApiJobs(data.items.map(mapApiJob))
+        setSource('api')
+        setMessage(`Tin nổi bật · ${data.total} việc`)
+      } catch {
+        if (cancelled) return
+        // Không fallback mock — CMS ẩn/hiện tin phải phản ánh đúng trên trang chủ
+        setApiJobs([])
+        setSource('api')
+        setMessage('Không tải được việc làm từ API')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    void run()
+    return () => {
+      cancelled = true
+    }
+  }, [keyword, city])
 
   const chips = filterOptions[dimension]
-  const filtered = useMemo(() => filterJobs(tab, dimension, chip), [tab, dimension, chip])
+  const filtered = useMemo(() => {
+    if (apiJobs && source === 'api') {
+      let list = apiJobs
+      if (tab === 'general') {
+        list = list.filter((j) =>
+          /phổ thông|bán hàng|kinh doanh|lao động/i.test(`${j.title} ${j.category}`),
+        )
+      }
+      const chipActive = chip && !['Ngẫu nhiên', 'Tất cả', 'Miền Bắc', 'Miền Nam'].includes(chip)
+      if (chipActive) {
+        if (dimension === 'cities') {
+          const needle = chip.replace('TP. ', '').toLowerCase()
+          list = list.filter((j) => j.location.toLowerCase().includes(needle))
+        } else if (dimension === 'categories') {
+          list = list.filter((j) =>
+            j.category.toLowerCase().includes(chip.toLowerCase()),
+          )
+        } else if (dimension === 'experience') {
+          list = list.filter((j) =>
+            (j.experience || '').toLowerCase().includes(chip.toLowerCase()),
+          )
+        }
+      }
+      return list
+    }
+    return filterJobs(tab, dimension, chip)
+  }, [apiJobs, source, tab, dimension, chip])
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const currentPage = Math.min(page, totalPages)
   const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
@@ -54,13 +175,37 @@ export default function FeaturedJobs() {
     setPage(1)
   }
 
-  const toggleSave = (id: number) => {
-    setSaved((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+  const toggleSave = async (job: Job, e?: MouseEvent) => {
+    e?.preventDefault()
+    e?.stopPropagation()
+    if (!job.apiId) return
+    if (!user) {
+      onOpenAuth?.('login')
+      setMessage('Đăng nhập để lưu việc làm')
+      return
+    }
+    if (user.accountType !== 'Candidate') {
+      setMessage('Chỉ tài khoản ứng viên mới lưu việc được')
+      return
+    }
+    const key = job.apiId
+    const isSaved = saved.has(key)
+    setSavingId(key)
+    try {
+      if (isSaved) await cvsApi.unsaveJob(key)
+      else await cvsApi.saveJob(key)
+      setSaved((prev) => {
+        const next = new Set(prev)
+        if (isSaved) next.delete(key)
+        else next.add(key)
+        return next
+      })
+      setMessage(isSaved ? 'Đã bỏ lưu việc làm' : 'Đã lưu việc làm')
+    } catch (err) {
+      setMessage(err instanceof ApiError ? err.message : 'Không lưu được việc làm')
+    } finally {
+      setSavingId(null)
+    }
   }
 
   const dimensionLabel = filterDimensions.find((d) => d.value === dimension)?.label ?? ''
@@ -70,9 +215,9 @@ export default function FeaturedJobs() {
       <div className="container">
         <div className="section__header">
           <h2 className="section__title">Việc làm nổi bật</h2>
-          <a href="#xem-tat-ca" className="section__link">
+          <Link to="/viec-lam" className="section__link">
             Xem tất cả <ArrowRight size={16} />
-          </a>
+          </Link>
         </div>
 
         <div className="jobs-tabs" role="tablist">
@@ -132,11 +277,16 @@ export default function FeaturedJobs() {
         <div className="jobs-hint">
           <Lightbulb size={16} />
           <span>
-            Đang xem <strong>{tab === 'office' ? 'việc văn phòng' : 'việc phổ thông'}</strong>
-            {' · '}
-            {dimensionLabel}: <strong>{chip}</strong>
+            {loading ? 'Đang tải việc làm...' : message}
+            {(keyword || city) && (
+              <>
+                {' · '}
+                Tìm: <strong>{[keyword, city].filter(Boolean).join(' / ')}</strong>
+              </>
+            )}
             {' — '}
             {filtered.length} việc làm
+            {source === 'mock' && ` (mock ${officeJobs.length}+)`}
           </span>
         </div>
 
@@ -152,38 +302,49 @@ export default function FeaturedJobs() {
             </button>
           </div>
         ) : (
-          <div className="jobs-grid" key={`${tab}-${dimension}-${chip}-${currentPage}`}>
-            {visible.map((job) => (
-              <article key={job.id} className="job-card">
-                <img src={job.logo} alt={job.company} className="job-card__logo" />
-                <div className="job-card__body">
-                  {job.badges && job.badges.length > 0 && (
-                    <div className="job-card__badges">
-                      {job.badges.map((b) => (
-                        <span key={b} className={`badge ${badgeClass[b]}`}>
-                          {b}
-                        </span>
-                      ))}
+          <div className="jobs-grid" key={`${tab}-${dimension}-${chip}-${currentPage}-${source}`}>
+            {visible.map((job) => {
+              const key = job.apiId ?? String(job.id)
+              return (
+                <article key={key} className="job-card">
+                  <img src={job.logo} alt={job.company} className="job-card__logo" />
+                  <div className="job-card__body">
+                    {job.badges && job.badges.length > 0 && (
+                      <div className="job-card__badges">
+                        {job.badges.map((b) => (
+                          <span key={b} className={`badge ${badgeClass[b]}`}>
+                            {b}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {job.apiId ? (
+                      <Link to={`/viec-lam/${job.apiId}`} className="job-card__title">
+                        {job.title}
+                      </Link>
+                    ) : (
+                      <span className="job-card__title">{job.title}</span>
+                    )}
+                    <div className="job-card__company">{job.company}</div>
+                    <div className="job-card__meta">
+                      <span className="job-card__tag">{job.salary}</span>
+                      <span className="job-card__tag">{job.location}</span>
                     </div>
-                  )}
-                  <a href={`#job-${job.id}`} className="job-card__title">
-                    {job.title}
-                  </a>
-                  <div className="job-card__company">{job.company}</div>
-                  <div className="job-card__meta">
-                    <span className="job-card__tag">{job.salary}</span>
-                    <span className="job-card__tag">{job.location}</span>
                   </div>
-                </div>
-                <button
-                  className={`job-card__heart${saved.has(job.id) ? ' saved' : ''}`}
-                  onClick={() => toggleSave(job.id)}
-                  aria-label="Lưu việc làm"
-                >
-                  <Heart size={18} fill={saved.has(job.id) ? 'currentColor' : 'none'} />
-                </button>
-              </article>
-            ))}
+                  <button
+                    type="button"
+                    className={`job-card__heart${saved.has(key) ? ' saved' : ''}`}
+                    onClick={(e) => void toggleSave(job, e)}
+                    disabled={savingId === key}
+                    aria-label={saved.has(key) ? 'Bỏ lưu việc làm' : 'Lưu việc làm'}
+                    aria-pressed={saved.has(key)}
+                    title={saved.has(key) ? 'Đã lưu' : 'Lưu việc làm'}
+                  >
+                    <Heart size={18} fill={saved.has(key) ? 'currentColor' : 'none'} />
+                  </button>
+                </article>
+              )
+            })}
           </div>
         )}
 

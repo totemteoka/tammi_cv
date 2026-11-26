@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tammi-jobs-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tammi
+      POSTGRES_PASSWORD: tammi
+      POSTGRES_DB: tammi_jobs
+    ports:
+      - '5432:5432'
+    volumes:
+      - tammi_pg_data:/var/lib/postgresql/data
+
+volumes:
+  tammi_pg_data:

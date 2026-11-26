@@ -1,10 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
   ArrowUpRight,
   Briefcase,
-  Building2,
   CheckCircle2,
   ChevronDown,
   Headphones,
@@ -14,6 +13,8 @@ import {
   X,
 } from 'lucide-react'
 import type { AuthMode } from '../components/AuthModal'
+import { ApiError, brandsApi, consultApi, jobsApi, type FeaturedBrand } from '../lib/api'
+import { useAuth } from '../lib/auth'
 import { asset } from '../utils/asset'
 import '../employer.css'
 
@@ -21,107 +22,124 @@ type Props = {
   onOpenAuth: (mode: AuthMode) => void
 }
 
-const stats = [
-  { value: '11M+', label: 'Ứng viên tiềm năng' },
-  { value: '9M+', label: 'Lượt truy cập ứng viên hàng tháng' },
-  { value: '700K+', label: 'Doanh nghiệp tin dùng' },
-  { value: '60K+', label: 'Tin đăng hiển thị hàng tháng' },
-]
+const HOTLINE = '0904431385'
+const HOTLINE_DISPLAY = '0904 431 385'
+const TELEGRAM = 'https://t.me/cuakeng'
 
 const attractItems = [
   {
-    title: '60.000+ việc làm mới cập nhật liên tục',
-    desc: 'Cơ hội việc làm từ MNCs, Tập đoàn, SMEs, Startup… đáp ứng đa dạng đối tượng người tìm việc.',
+    title: 'Tin tuyển dụng cập nhật liên tục',
+    desc: 'Đăng tin trên Tammi Jobs / TopCV demo — tiếp cận ứng viên đang chủ động tìm việc trên web.',
   },
   {
-    title: 'Đưa việc làm đến đúng nơi ứng viên tìm kiếm',
-    desc: 'Độ phủ mạnh trên Google và dẫn đầu AI Share of Voice giúp thương hiệu nhà tuyển dụng tăng hiện diện.',
+    title: 'Khối Việc làm nổi bật trên trang chủ',
+    desc: 'Tin được CMS gắn nổi bật hiện ở trang ứng viên, tăng khả năng được nhìn thấy.',
   },
   {
-    title: 'Ứng dụng Tìm việc với hơn 1 triệu người dùng',
-    desc: 'Đưa cơ hội việc làm phù hợp đến ứng viên ngay trên điện thoại, tăng khả năng kết nối.',
+    title: 'Quản lý ứng viên tập trung',
+    desc: 'Xem hồ sơ đã nộp, trạng thái ứng tuyển và CV snapshot ngay trong trang Nhà tuyển dụng.',
   },
   {
-    title: 'Gợi ý việc làm bằng công nghệ AI',
-    desc: 'Toppy AI phân tích hồ sơ và hành vi tìm việc để tự động đề xuất việc làm phù hợp.',
+    title: 'Công cụ hỗ trợ ứng viên',
+    desc: 'Ứng viên dùng tạo CV, MBTI/MI, tính lương Gross-Net — hệ sinh thái giúp thu hút UV chất lượng.',
   },
   {
-    title: 'Tiếp cận ứng viên đa kênh',
-    desc: 'Kết nối qua LinkedIn, Facebook, TikTok, Threads và hàng nghìn sự kiện tại 100+ trường ĐH/CĐ.',
+    title: 'Thương hiệu Pro trên trang chủ',
+    desc: 'Khối Thương hiệu lớn tiêu biểu giúp DN hiện diện thương hiệu kèm việc đang mở.',
   },
   {
-    title: 'Bộ công cụ phát triển nghề nghiệp',
-    desc: 'Tạo CV, test MBTI/MI, tính lương Gross-Net và nhiều công cụ hữu ích cho hành trình nghề nghiệp.',
+    title: 'Quyền đóng / gia hạn tin',
+    desc: 'Tạm dừng, đóng tin khi đã tuyển đủ, hoặc mở lại kèm gia hạn thời gian hiển thị.',
   },
 ]
 
 const srpItems = [
   {
     title: 'Đăng tin tuyển dụng',
-    desc: 'Tiếp cận ứng viên với đa dạng gói đăng tin phù hợp mọi nhu cầu và mục tiêu tuyển dụng.',
+    desc: 'Tạo tin, chọn thời hạn đăng, gửi duyệt / đăng công khai và theo dõi trên Tin của tôi.',
+    to: '/tuyendung/dang-tin',
+    cta: 'Đăng tin ngay',
   },
   {
-    title: 'Tìm kiếm CV',
-    desc: 'Tiếp cận hàng triệu CV chất lượng với bộ lọc tìm kiếm thông minh.',
+    title: 'Quản lý hồ sơ ứng viên',
+    desc: 'Xem danh sách ứng tuyển theo tin, mở CV snapshot và cập nhật trạng thái xử lý.',
+    to: '/tuyendung/ung-vien',
+    cta: 'Xem ứng viên',
   },
   {
-    title: 'Top Connect',
-    desc: 'Chat trực tiếp với ứng viên, tăng tương tác hai chiều giữa NTD và UV.',
+    title: 'Tin đã đăng',
+    desc: 'Theo dõi trạng thái Published / Paused / Closed, tạm dừng hoặc mở lại tin khi cần.',
+    to: '/tuyendung/tin-dang',
+    cta: 'Quản lý tin',
   },
   {
-    title: 'Truyền thông thương hiệu',
-    desc: 'Banner hoặc chuyên trang tuyển dụng giúp xây dựng hình ảnh doanh nghiệp.',
+    title: 'Thương hiệu tiêu biểu',
+    desc: 'Các thương hiệu Pro hiện trên trang chủ ứng viên — tăng nhận diện khi tuyển dụng.',
+    to: '/#pro',
+    cta: 'Xem trên trang chủ',
   },
   {
-    title: 'Kết nối và đồng bộ',
-    desc: 'Đồng bộ dữ liệu CV, tin đăng qua ATS để quản lý tuyển dụng tập trung.',
+    title: 'Hỗ trợ tư vấn',
+    desc: 'Liên hệ hotline / Telegram để được hướng dẫn đăng ký DN, KYC và đăng tin.',
+    to: '#tu-van',
+    cta: 'Nhận tư vấn',
   },
 ]
 
 const steps = [
   {
     n: '1',
-    title: 'Đăng ký tài khoản',
-    desc: 'Đăng nhập để sử dụng các tính năng dành cho nhà tuyển dụng.',
+    title: 'Đăng ký tài khoản Employer',
+    desc: 'Đăng nhập OTP, chọn tài khoản nhà tuyển dụng và hoàn thiện hồ sơ doanh nghiệp.',
   },
   {
     n: '2',
     title: 'Đăng tin tuyển dụng',
-    desc: 'Đăng tin nhanh chóng và bắt đầu tìm kiếm ứng viên phù hợp.',
+    desc: 'Tạo tin tại «Đăng tin», chọn thời hạn và theo dõi trong «Tin đã đăng».',
   },
   {
     n: '3',
     title: 'Tiếp nhận và xử lý CV',
-    desc: 'Nhận hồ sơ ứng tuyển và quản lý ứng viên tập trung trên một nền tảng.',
+    desc: 'Ứng viên nộp hồ sơ → bạn xem tại «Hồ sơ ứng viên» và phản hồi trạng thái.',
   },
 ]
 
 const faqs = [
   {
-    q: 'tuyendung.topcv.vn khác gì topcv.vn?',
-    a: 'tuyendung.topcv.vn dành cho doanh nghiệp (đăng tin, tìm CV, quản lý chiến dịch). topcv.vn dành cho ứng viên tìm việc và tạo CV.',
+    q: 'Trang /tuyendung khác gì trang ứng viên?',
+    a: '/tuyendung dành cho doanh nghiệp (đăng tin, quản lý tin, xem ứng viên). Trang chủ TopCV dành cho ứng viên tìm việc và tạo CV.',
   },
   {
     q: 'Tôi có thể đăng tin tuyển dụng miễn phí không?',
-    a: 'Có. Sau khi đăng ký và xác thực tài khoản doanh nghiệp, bạn nhận lượt đăng tin miễn phí theo chính sách hiện hành.',
+    a: 'Có. Sau khi đăng ký tài khoản Employer (và KYC nếu hệ thống yêu cầu), bạn có thể tạo tin tại «Đăng tin tuyển dụng».',
   },
   {
-    q: 'Đăng tin miễn phí và trả phí khác nhau như thế nào?',
-    a: 'Tin miễn phí hiển thị vị trí cơ bản. Tin trả phí được ưu tiên Top đầu, vào “Việc làm nổi bật” và có trợ lý AI gợi ý ứng viên.',
+    q: 'Làm sao để tin hiện ở «Việc làm nổi bật»?',
+    a: 'Tin cần ở trạng thái Published. CMS có thể gắn «Nổi bật trang chủ»; một số luồng duyệt/đăng cũng tự gắn nổi bật tùy cấu hình demo.',
   },
   {
-    q: 'Nhà tuyển dụng có thể chủ động tìm kiếm ứng viên không?',
-    a: 'Có. Tính năng Tìm kiếm CV giúp lọc theo vị trí, kinh nghiệm, địa điểm, kỹ năng… theo gói dịch vụ/Credit hiện hành.',
+    q: 'Nhà tuyển dụng xem CV ứng viên ở đâu?',
+    a: 'Vào «Hồ sơ ứng viên» (/tuyendung/ung-vien) để xem danh sách nộp hồ sơ và snapshot CV.',
   },
   {
-    q: 'Làm thế nào để tăng hiệu quả tuyển dụng trên TopCV?',
-    a: 'Tối ưu JD, tận dụng AI gợi ý ứng viên, hoàn thiện trang doanh nghiệp và theo dõi báo cáo để điều chỉnh kịp thời.',
+    q: 'Liên hệ hỗ trợ thế nào?',
+    a: `Gọi hotline ${HOTLINE_DISPLAY} hoặc chat Telegram @cuakeng.`,
   },
 ]
 
 const cities = ['Hà Nội', 'Hồ Chí Minh', 'Đà Nẵng', 'Hải Phòng', 'Bắc Ninh', 'Đồng Nai', 'Hưng Yên']
 
+function formatStat(n: number) {
+  if (!Number.isFinite(n) || n < 0) return '0'
+  if (n >= 1_000_000) {
+    const m = n / 1_000_000
+    return `${m >= 10 ? Math.round(m) : m.toFixed(1).replace(/\.0$/, '')}M+`
+  }
+  return n.toLocaleString('vi-VN')
+}
+
 export default function EmployerPage({ onOpenAuth }: Props) {
+  const { user, logout } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const [srp, setSrp] = useState(0)
   const [openFaq, setOpenFaq] = useState<number | null>(0)
@@ -133,6 +151,16 @@ export default function EmployerPage({ onOpenAuth }: Props) {
     need: '',
   })
   const [sent, setSent] = useState(false)
+  const [formBusy, setFormBusy] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [quota, setQuota] = useState<{ remainingToday: number; maxPerDay: number } | null>(null)
+  const [stats, setStats] = useState({
+    candidates: 0,
+    openJobs: 0,
+    hiringCompanies: 0,
+    brands: 0,
+  })
+  const [brands, setBrands] = useState<FeaturedBrand[]>([])
 
   useEffect(() => {
     document.title = 'TopCV Nhà tuyển dụng - Website đăng tin tuyển dụng uy tín tại Việt Nam'
@@ -142,16 +170,114 @@ export default function EmployerPage({ onOpenAuth }: Props) {
     }
   }, [])
 
-  const submitConsult = (e: FormEvent) => {
+  useEffect(() => {
+    document.body.style.overflow = menuOpen ? 'hidden' : ''
+    return () => {
+      document.body.style.overflow = ''
+    }
+  }, [menuOpen])
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth > 1280) setMenuOpen(false)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void Promise.all([jobsApi.marketStats(), brandsApi.list()])
+      .then(([market, brandData]) => {
+        if (cancelled) return
+        setStats({
+          candidates: market.candidates,
+          openJobs: market.openJobs,
+          hiringCompanies: market.hiringCompanies,
+          brands: market.brands,
+        })
+        setBrands(brandData.items.filter((b) => b.isActive).slice(0, 8))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!user) {
+      setQuota(null)
+      return
+    }
+    let cancelled = false
+    void consultApi
+      .quota()
+      .then((q) => {
+        if (!cancelled) setQuota({ remainingToday: q.remainingToday, maxPerDay: q.maxPerDay })
+      })
+      .catch(() => {
+        if (!cancelled) setQuota(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id])
+
+  const statCards = useMemo(
+    () => [
+      { value: formatStat(stats.candidates), label: 'Ứng viên trên hệ thống' },
+      { value: formatStat(stats.openJobs), label: 'Việc làm đang tuyển' },
+      { value: formatStat(stats.hiringCompanies), label: 'Doanh nghiệp đang đăng tin' },
+      { value: formatStat(stats.brands), label: 'Thương hiệu Pro đang hiện' },
+    ],
+    [stats],
+  )
+
+  const needLabel = (need: string) =>
+    (
+      {
+        '1': 'Đăng tin',
+        '2': 'KYC / tài khoản DN',
+        '3': 'Xem hồ sơ ứng viên',
+        '4': 'Hướng dẫn đăng ký',
+        '5': 'Khác',
+      } as Record<string, string>
+    )[need] || need
+
+  const submitConsult = async (e: FormEvent) => {
     e.preventDefault()
     if (!form.name || !form.email || !form.phone || !form.city || !form.need) return
-    setSent(true)
-    window.setTimeout(() => setSent(false), 2500)
+    if (!user) {
+      onOpenAuth('login')
+      setFormError('Đăng nhập để gửi yêu cầu tư vấn (giới hạn theo tài khoản).')
+      return
+    }
+    setFormBusy(true)
+    setFormError('')
+    setSent(false)
+    try {
+      const result = await consultApi.submit({
+        fullName: form.name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        city: form.city.trim(),
+        need: needLabel(form.need),
+      })
+      setQuota({ remainingToday: result.remainingToday, maxPerDay: result.maxPerDay })
+      setSent(true)
+      setForm((f) => ({ ...f, need: '' }))
+    } catch (err) {
+      setFormError(err instanceof ApiError ? err.message : 'Gửi yêu cầu thất bại')
+    } finally {
+      setFormBusy(false)
+    }
   }
+
+  const isEmployer = user?.accountType === 'Employer'
 
   return (
     <div className="epl">
-      <header className="epl-header">
+      <header className={`epl-header${menuOpen ? ' epl-header--open' : ''}`}>
         <div className="epl-header__inner">
           <Link to="/tuyendung" className="logo" onClick={() => setMenuOpen(false)}>
             <svg className="logo__mark" viewBox="0 0 48 48" fill="none">
@@ -168,30 +294,79 @@ export default function EmployerPage({ onOpenAuth }: Props) {
 
           <nav className="epl-nav">
             <a href="#giai-phap">Giải pháp</a>
-            <a href="#bao-gia">Báo giá</a>
+            <a href="#bao-gia">Thương hiệu</a>
             <a href="#lien-he">Liên hệ</a>
             <a href="#ho-tro">Hỗ trợ</a>
-            <a href="#blog">Blog tuyển dụng</a>
           </nav>
 
           <div className="epl-header__actions">
-            <button type="button" className="epl-lang" aria-label="Ngôn ngữ">
-              🇻🇳 <ChevronDown size={14} />
-            </button>
             <Link to="/" className="epl-btn epl-btn--seeker">
               <Briefcase size={16} />
               Dành cho người tìm việc
             </Link>
-            <button type="button" className="epl-btn epl-btn--ghost" onClick={() => onOpenAuth('login')}>
-              Đăng nhập
-            </button>
-            <button type="button" className="epl-btn epl-btn--primary" onClick={() => onOpenAuth('register')}>
-              Đăng ký <ArrowUpRight size={16} />
-            </button>
+            {isEmployer ? (
+              <>
+                <Link to="/tuyendung/dang-tin" className="epl-btn epl-btn--primary">
+                  Đăng tin tuyển dụng
+                </Link>
+                <Link to="/tuyendung/tin-dang" className="epl-btn epl-btn--ghost" title="Quản trị tin đã đăng">
+                  <span
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    <strong style={{ fontSize: 13 }}>{user.displayName || user.phone}</strong>
+                    <small style={{ opacity: 0.75 }}>Quản trị tin</small>
+                  </span>
+                </Link>
+                <Link to="/tuyendung/ung-vien" className="epl-btn epl-btn--ghost">
+                  Ứng viên
+                </Link>
+                <button type="button" className="epl-btn epl-btn--ghost" onClick={logout}>
+                  Đăng xuất
+                </button>
+              </>
+            ) : user ? (
+              <>
+                <Link to="/tuyendung/dang-tin" className="epl-btn epl-btn--primary">
+                  Đăng tin tuyển dụng
+                </Link>
+                <Link to="/ho-so" className="epl-btn epl-btn--ghost">
+                  {user.displayName || user.phone}
+                </Link>
+                <button type="button" className="epl-btn epl-btn--ghost" onClick={logout}>
+                  Đăng xuất
+                </button>
+              </>
+            ) : (
+              <>
+                <Link to="/tuyendung/dang-tin" className="epl-btn epl-btn--primary">
+                  Đăng tin tuyển dụng
+                </Link>
+                <button
+                  type="button"
+                  className="epl-btn epl-btn--ghost"
+                  onClick={() => onOpenAuth('login')}
+                >
+                  Đăng nhập
+                </button>
+                <button
+                  type="button"
+                  className="epl-btn epl-btn--ghost"
+                  onClick={() => onOpenAuth('register')}
+                >
+                  Đăng ký <ArrowUpRight size={16} />
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="epl-menu-toggle"
-              aria-label="Menu"
+              aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'}
+              aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
             >
               {menuOpen ? <X size={22} /> : <Menu size={22} />}
@@ -201,18 +376,77 @@ export default function EmployerPage({ onOpenAuth }: Props) {
 
         {menuOpen && (
           <div className="epl-mobile-nav">
-            <a href="#giai-phap" onClick={() => setMenuOpen(false)}>Giải pháp</a>
-            <a href="#bao-gia" onClick={() => setMenuOpen(false)}>Báo giá</a>
-            <a href="#lien-he" onClick={() => setMenuOpen(false)}>Liên hệ</a>
-            <a href="#ho-tro" onClick={() => setMenuOpen(false)}>Hỗ trợ</a>
-            <a href="#blog" onClick={() => setMenuOpen(false)}>Blog tuyển dụng</a>
-            <Link to="/" onClick={() => setMenuOpen(false)}>Dành cho người tìm việc</Link>
-            <button type="button" className="epl-btn epl-btn--ghost" onClick={() => { setMenuOpen(false); onOpenAuth('login') }}>
-              Đăng nhập
-            </button>
-            <button type="button" className="epl-btn epl-btn--primary" onClick={() => { setMenuOpen(false); onOpenAuth('register') }}>
-              Đăng ký
-            </button>
+            <div className="epl-mobile-nav__label">Điều hướng</div>
+            <a href="#giai-phap" onClick={() => setMenuOpen(false)}>
+              Giải pháp
+            </a>
+            <a href="#bao-gia" onClick={() => setMenuOpen(false)}>
+              Thương hiệu
+            </a>
+            <a href="#lien-he" onClick={() => setMenuOpen(false)}>
+              Liên hệ
+            </a>
+            <a href="#ho-tro" onClick={() => setMenuOpen(false)}>
+              Hỗ trợ
+            </a>
+            <Link to="/" onClick={() => setMenuOpen(false)}>
+              Dành cho người tìm việc
+            </Link>
+
+            <div className="epl-mobile-nav__label">Tài khoản</div>
+            <Link to="/tuyendung/dang-tin" onClick={() => setMenuOpen(false)}>
+              Đăng tin tuyển dụng
+            </Link>
+            {isEmployer && (
+              <>
+                <Link to="/tuyendung/tin-dang" onClick={() => setMenuOpen(false)}>
+                  Tin đã đăng
+                </Link>
+                <Link to="/tuyendung/ung-vien" onClick={() => setMenuOpen(false)}>
+                  Hồ sơ ứng viên
+                </Link>
+              </>
+            )}
+            {user && !isEmployer && (
+              <Link to="/ho-so" onClick={() => setMenuOpen(false)}>
+                {user.displayName || user.phone}
+              </Link>
+            )}
+            {user ? (
+              <button
+                type="button"
+                className="epl-btn epl-btn--ghost"
+                onClick={() => {
+                  setMenuOpen(false)
+                  logout()
+                }}
+              >
+                Đăng xuất
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="epl-btn epl-btn--ghost"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onOpenAuth('login')
+                  }}
+                >
+                  Đăng nhập
+                </button>
+                <button
+                  type="button"
+                  className="epl-btn epl-btn--primary"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onOpenAuth('register')
+                  }}
+                >
+                  Đăng ký
+                </button>
+              </>
+            )}
           </div>
         )}
       </header>
@@ -222,16 +456,19 @@ export default function EmployerPage({ onOpenAuth }: Props) {
           <div className="epl-container epl-hero__grid">
             <div className="epl-hero__content">
               <h1>
-                Tuyển dụng Ứng viên phù hợp{' '}
+                Tuyển dụng ứng viên phù hợp{' '}
                 <span>
-                  cùng AI <Sparkles size={28} />
+                  trên TopCV <Sparkles size={28} />
                 </span>
               </h1>
-              <p>Tiếp cận hàng triệu ứng viên đang tìm việc</p>
+              <p>
+                Đăng tin, quản lý hồ sơ và tiếp cận {formatStat(stats.candidates)} ứng viên đang
+                hoạt động trên hệ thống.
+              </p>
               <div className="epl-hero__ctas">
-                <a href="#dang-tin" className="epl-btn epl-btn--primary epl-btn--lg">
+                <Link to="/tuyendung/dang-tin" className="epl-btn epl-btn--primary epl-btn--lg">
                   Đăng tin ngay <ArrowRight size={18} />
-                </a>
+                </Link>
                 <a href="#tu-van" className="epl-btn epl-btn--dark epl-btn--lg">
                   <Headphones size={18} /> Tư vấn tuyển dụng
                 </a>
@@ -242,15 +479,15 @@ export default function EmployerPage({ onOpenAuth }: Props) {
                 <img
                   className="epl-hero__img"
                   src={asset('banners/employer-hero-ai.jpg')}
-                  alt="Toppy AI trợ lý tuyển dụng"
+                  alt="Trợ lý tuyển dụng"
                 />
                 <div className="epl-hero__float epl-hero__float--match">
-                  <strong>80%</strong> match
+                  <strong>{formatStat(stats.openJobs)}</strong> tin
                 </div>
                 <div className="epl-hero__float epl-hero__float--ai">
-                  <Sparkles size={14} /> Đăng tin với Toppy AI
+                  <Sparkles size={14} /> Đăng tin · Xem ứng viên
                 </div>
-                <p>Toppy AI đang gợi ý ứng viên phù hợp cho tin đăng của bạn</p>
+                <p>Theo dõi tin đăng và hồ sơ ứng tuyển ngay trên trang Nhà tuyển dụng.</p>
               </div>
             </div>
           </div>
@@ -258,7 +495,7 @@ export default function EmployerPage({ onOpenAuth }: Props) {
 
         <section className="epl-stats">
           <div className="epl-container epl-stats__grid">
-            {stats.map((s) => (
+            {statCards.map((s) => (
               <div key={s.label} className="epl-stat">
                 <div className="epl-stat__value">{s.value}</div>
                 <div className="epl-stat__label">{s.label}</div>
@@ -270,10 +507,10 @@ export default function EmployerPage({ onOpenAuth }: Props) {
         <section className="epl-section" id="attract">
           <div className="epl-container">
             <div className="epl-section__head">
-              <h2>TopCV thu hút ứng viên như thế nào?</h2>
+              <h2>TopCV hỗ trợ nhà tuyển dụng như thế nào?</h2>
               <p>
-                Hơn 11 triệu ứng viên lựa chọn TopCV để tìm việc, phát triển nghề nghiệp và khám phá
-                cơ hội mới mỗi ngày.
+                Các tính năng đang chạy trên demo: đăng tin, nổi bật trang chủ, quản lý ứng viên và
+                thương hiệu Pro.
               </p>
             </div>
             <div className="epl-cards">
@@ -290,84 +527,18 @@ export default function EmployerPage({ onOpenAuth }: Props) {
           </div>
         </section>
 
-        <section className="epl-section epl-section--muted" id="university">
-          <div className="epl-container">
-            <div className="epl-section__head">
-              <h2>TopCV University - Mạng lưới trường đại học đối tác</h2>
-              <p>
-                Tiên phong tổ chức hàng nghìn sự kiện tại hơn 100+ trường ĐH/CĐ toàn quốc trong hơn
-                10 năm qua.
-              </p>
-            </div>
-            <div className="epl-cards epl-cards--3">
-              {[
-                {
-                  title: 'Cổng việc làm mang thương hiệu nhà trường',
-                  desc: 'Xây dựng cổng việc làm riêng cho sinh viên, tùy chỉnh theo đặc thù ngành học.',
-                },
-                {
-                  title: 'Hoạt động kết nối nghề nghiệp',
-                  desc: 'Đồng tổ chức Job Fair / Internship Fair và chương trình trải nghiệm tại doanh nghiệp.',
-                },
-                {
-                  title: 'Đào tạo và hỗ trợ sinh viên',
-                  desc: 'Workshop thị trường lao động, sửa CV 1-1, phỏng vấn thử và hướng nghiệp.',
-                },
-              ].map((item) => (
-                <article key={item.title} className="epl-card">
-                  <div className="epl-card__icon epl-card__icon--blue">
-                    <Building2 size={22} />
-                  </div>
-                  <h3>{item.title}</h3>
-                  <p>{item.desc}</p>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="epl-section" id="pro">
-          <div className="epl-container epl-split">
-            <div>
-              <h2>TopCV Pro - Tiếp cận ứng viên nhiều kinh nghiệm</h2>
-              <p className="epl-lead">
-                Nền tảng kết nối doanh nghiệp với nhóm ứng viên chất lượng cao, nhiều năm kinh
-                nghiệm — phù hợp vị trí cấp cao và doanh nghiệp lớn.
-              </p>
-              <ul className="epl-checks">
-                <li>
-                  <CheckCircle2 size={18} /> Nền tảng dành riêng cho ứng viên nhiều năm kinh nghiệm
-                </li>
-                <li>
-                  <CheckCircle2 size={18} /> Chiến dịch truyền thông toà nhà, thang máy
-                </li>
-                <li>
-                  <CheckCircle2 size={18} /> Phủ sóng thương hiệu tại hàng nghìn văn phòng
-                </li>
-              </ul>
-              <a href="#tu-van" className="epl-btn epl-btn--primary">
-                Tư vấn TopCV Pro <ArrowRight size={16} />
-              </a>
-            </div>
-            <div className="epl-pro-panel">
-              <div className="epl-pro-badge">Pro Company</div>
-              <h3>Ứng viên Senior & Chuyên gia</h3>
-              <p>Tiếp cận nguồn nhân sự có kinh nghiệm, sẵn sàng cho vị trí quản lý và chuyên môn cao.</p>
-            </div>
-          </div>
-        </section>
-
         <section className="epl-section epl-section--muted" id="giai-phap">
           <div className="epl-container">
             <div className="epl-section__head">
-              <h2>TopCV Smart Recruitment Platform (SRP)</h2>
-              <p>Nền tảng tuyển dụng toàn diện dành cho doanh nghiệp.</p>
+              <h2>Giải pháp tuyển dụng trên TopCV</h2>
+              <p>Các mục dưới đây gắn thẳng vào tính năng đang có trong hệ thống.</p>
             </div>
             <div className="epl-srp">
               <div className="epl-srp__tabs" role="tablist">
                 {srpItems.map((item, i) => (
                   <button
                     key={item.title}
+                    type="button"
                     role="tab"
                     aria-selected={srp === i}
                     className={srp === i ? 'active' : ''}
@@ -380,9 +551,15 @@ export default function EmployerPage({ onOpenAuth }: Props) {
               <div className="epl-srp__panel">
                 <h3>{srpItems[srp].title}</h3>
                 <p>{srpItems[srp].desc}</p>
-                <a href="#dang-tin" className="epl-btn epl-btn--primary">
-                  Bắt đầu ngay <ArrowRight size={16} />
-                </a>
+                {srpItems[srp].to.startsWith('#') ? (
+                  <a href={srpItems[srp].to} className="epl-btn epl-btn--primary">
+                    {srpItems[srp].cta} <ArrowRight size={16} />
+                  </a>
+                ) : (
+                  <Link to={srpItems[srp].to} className="epl-btn epl-btn--primary">
+                    {srpItems[srp].cta} <ArrowRight size={16} />
+                  </Link>
+                )}
               </div>
             </div>
           </div>
@@ -391,42 +568,21 @@ export default function EmployerPage({ onOpenAuth }: Props) {
         <section className="epl-section" id="ai">
           <div className="epl-container">
             <div className="epl-section__head">
-              <h2>Toppy AI - Trợ lý công nghệ thông minh</h2>
-              <p>Toppy AI gợi ý, Nhà tuyển dụng ra quyết định.</p>
+              <h2>Quy trình tuyển dụng trên nền tảng</h2>
+              <p>Từ đăng tin đến xử lý hồ sơ — gói gọn trong vài bước.</p>
             </div>
             <div className="epl-ai-banner">
-              <img src={asset('banners/employer-hero-ai.jpg')} alt="Toppy AI" />
+              <img src={asset('banners/employer-hero-ai.jpg')} alt="Tuyển dụng trên TopCV" />
               <div className="epl-ai-banner__content">
-                <span>Trợ lý AI tuyển dụng</span>
-                <h3>Gợi ý ứng viên phù hợp chỉ trong vài giây</h3>
+                <span>Nhà tuyển dụng</span>
+                <h3>Đăng tin · Nhận CV · Phản hồi ứng viên</h3>
                 <p>
-                  Toppy AI phân tích JD, chấm điểm CV và đề xuất ứng viên đang chủ động tìm việc.
+                  Quản lý toàn bộ vòng đời tin đăng và hồ sơ ứng tuyển ngay trong khu vực /tuyendung.
                 </p>
+                <Link to="/tuyendung/dang-tin" className="epl-btn epl-btn--primary" style={{ marginTop: 12 }}>
+                  Bắt đầu đăng tin
+                </Link>
               </div>
-            </div>
-            <div className="epl-cards epl-cards--3">
-              {[
-                {
-                  title: 'AI gợi ý & kiểm duyệt nội dung tin',
-                  desc: 'Đề xuất JD theo vị trí, điền nhanh khi đã có JD, kiểm duyệt tự động trong 24h.',
-                },
-                {
-                  title: 'AI gợi ý mức độ phù hợp của CV',
-                  desc: 'Chấm điểm theo kinh nghiệm, kỹ năng, học vấn và phân loại ứng viên theo nhóm.',
-                },
-                {
-                  title: 'AI đề xuất ứng viên tiềm năng',
-                  desc: 'Gợi ý CV đang bật chế độ tìm việc; điều chỉnh chân dung để nhận đề xuất phù hợp hơn.',
-                },
-              ].map((item) => (
-                <article key={item.title} className="epl-card">
-                  <div className="epl-card__icon">
-                    <Sparkles size={22} />
-                  </div>
-                  <h3>{item.title}</h3>
-                  <p>{item.desc}</p>
-                </article>
-              ))}
             </div>
           </div>
         </section>
@@ -446,9 +602,19 @@ export default function EmployerPage({ onOpenAuth }: Props) {
               ))}
             </div>
             <div className="epl-center">
-              <button type="button" className="epl-btn epl-btn--primary epl-btn--lg" onClick={() => onOpenAuth('register')}>
-                Đăng ký tài khoản doanh nghiệp <ArrowRight size={18} />
-              </button>
+              {isEmployer ? (
+                <Link to="/tuyendung/dang-tin" className="epl-btn epl-btn--primary epl-btn--lg">
+                  Đăng tin tuyển dụng <ArrowRight size={18} />
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className="epl-btn epl-btn--primary epl-btn--lg"
+                  onClick={() => onOpenAuth('register')}
+                >
+                  Đăng ký tài khoản doanh nghiệp <ArrowRight size={18} />
+                </button>
+              )}
             </div>
           </div>
         </section>
@@ -456,14 +622,40 @@ export default function EmployerPage({ onOpenAuth }: Props) {
         <section className="epl-section" id="tu-van">
           <div className="epl-container epl-consult">
             <div>
-              <h2>Đâu là giải pháp phù hợp cho doanh nghiệp của bạn?</h2>
+              <h2>Cần hỗ trợ đăng tin hoặc KYC?</h2>
               <p className="epl-lead">
-                Hãy để lại thông tin và chuyên viên tư vấn tuyển dụng của TopCV sẽ liên hệ ngay với
-                bạn.
+                Để lại thông tin — yêu cầu được gửi về CMS để đội hỗ trợ xử lý. Mỗi tài khoản tối đa{' '}
+                {quota?.maxPerDay ?? 3} lần / 24 giờ để tránh spam.
               </p>
               <div className="epl-hotline">
-                <Headphones size={18} /> Hotline hỗ trợ: <a href="tel:1900068889">1900 068 889</a>
+                <Headphones size={18} /> Hotline:{' '}
+                <a href={`tel:${HOTLINE}`}>{HOTLINE_DISPLAY}</a>
+                {' · '}
+                <a href={TELEGRAM} target="_blank" rel="noreferrer">
+                  Telegram @cuakeng
+                </a>
               </div>
+              {user && quota && (
+                <p className="epl-lead" style={{ marginTop: 10, fontSize: 14 }}>
+                  Hôm nay còn <strong>{quota.remainingToday}</strong>/{quota.maxPerDay} lượt gửi.
+                </p>
+              )}
+              {!user && (
+                <p className="epl-lead" style={{ marginTop: 10, fontSize: 14 }}>
+                  Cần <button type="button" className="epl-btn epl-btn--ghost" onClick={() => onOpenAuth('login')} style={{ display: 'inline-flex', padding: '4px 10px', margin: '0 4px' }}>đăng nhập</button> trước khi gửi form.
+                </p>
+              )}
+              <ul className="epl-checks" style={{ marginTop: 16 }}>
+                <li>
+                  <CheckCircle2 size={18} /> Hướng dẫn tạo tài khoản Employer
+                </li>
+                <li>
+                  <CheckCircle2 size={18} /> Hỗ trợ đăng tin / gắn nổi bật (CMS)
+                </li>
+                <li>
+                  <CheckCircle2 size={18} /> Tra cứu ứng viên đã nộp hồ sơ
+                </li>
+              </ul>
             </div>
             <form className="epl-form" onSubmit={submitConsult} id="lien-he">
               <h3>Đăng ký nhận tư vấn</h3>
@@ -504,16 +696,36 @@ export default function EmployerPage({ onOpenAuth }: Props) {
                 onChange={(e) => setForm({ ...form, need: e.target.value })}
               >
                 <option value="">Chọn nhu cầu tư vấn</option>
-                <option value="1">Tôi muốn được đăng tin miễn phí</option>
-                <option value="2">Tôi muốn tìm hiểu thêm về các gói dịch vụ</option>
-                <option value="3">Tôi muốn biết thêm về các chương trình ưu đãi</option>
+                <option value="1">Tôi muốn được đăng tin</option>
+                <option value="2">Tôi muốn tìm hiểu quy trình KYC / tài khoản DN</option>
+                <option value="3">Tôi muốn xem hồ sơ ứng viên</option>
                 <option value="4">Tôi muốn được hướng dẫn đăng ký tài khoản</option>
                 <option value="5">Khác</option>
               </select>
-              <button type="submit" className="epl-btn epl-btn--primary epl-btn--full">
-                Đăng ký nhận tư vấn
+              <button
+                type="submit"
+                className="epl-btn epl-btn--primary epl-btn--full"
+                disabled={formBusy || (quota != null && quota.remainingToday <= 0)}
+              >
+                {formBusy
+                  ? 'Đang gửi...'
+                  : !user
+                    ? 'Đăng nhập để gửi'
+                    : quota && quota.remainingToday <= 0
+                      ? 'Đã hết lượt hôm nay'
+                      : 'Gửi yêu cầu tư vấn'}
               </button>
-              {sent && <div className="epl-form__ok">Đã gửi yêu cầu tư vấn (demo). Cảm ơn bạn!</div>}
+              {formError && (
+                <div className="epl-form__ok" style={{ color: '#c0392b', background: '#fff5f4' }}>
+                  {formError}
+                </div>
+              )}
+              {sent && (
+                <div className="epl-form__ok">
+                  Đã gửi về CMS. Đội hỗ trợ sẽ liên hệ sớm. Còn {quota?.remainingToday ?? 0} lượt trong
+                  24 giờ.
+                </div>
+              )}
             </form>
           </div>
         </section>
@@ -521,15 +733,40 @@ export default function EmployerPage({ onOpenAuth }: Props) {
         <section className="epl-section epl-section--muted" id="bao-gia">
           <div className="epl-container">
             <div className="epl-section__head">
-              <h2>700.000+ doanh nghiệp tin tưởng đồng hành</h2>
-              <p>Samsung, Viettel, Vingroup, FPT, Techcombank và hàng trăm thương hiệu lớn khác.</p>
+              <h2>
+                {formatStat(stats.brands || brands.length)} thương hiệu Pro đang hiện trên trang chủ
+              </h2>
+              <p>Dữ liệu lấy từ khối Thương hiệu lớn tiêu biểu (CMS / API).</p>
             </div>
             <div className="epl-logos">
-              {['Viettel', 'FPT', 'Vingroup', 'VPBank', 'Samsung', 'Masan', 'SHB', 'PNJ'].map((n) => (
-                <div key={n} className="epl-logo-item">
-                  {n}
-                </div>
-              ))}
+              {(brands.length
+                ? brands
+                : Array.from({ length: 4 }).map((_, i) => ({
+                    id: `ph-${i}`,
+                    name: 'Thương hiệu',
+                  }))
+              ).map((b) =>
+                'logoUrl' in b && b.logoUrl ? (
+                  <Link
+                    key={b.id}
+                    to={`/thuong-hieu/${b.id}`}
+                    className="epl-logo-item epl-logo-item--brand"
+                    title={b.name}
+                  >
+                    <img src={String(b.logoUrl)} alt={b.name} />
+                    <span>{b.name}</span>
+                  </Link>
+                ) : (
+                  <div key={b.id} className="epl-logo-item">
+                    {b.name}
+                  </div>
+                ),
+              )}
+            </div>
+            <div className="epl-center" style={{ marginTop: 20 }}>
+              <Link to="/#pro" className="epl-btn epl-btn--primary">
+                Xem trên trang chủ ứng viên
+              </Link>
             </div>
           </div>
         </section>
@@ -554,7 +791,7 @@ export default function EmployerPage({ onOpenAuth }: Props) {
         </section>
       </main>
 
-      <footer className="epl-footer" id="blog">
+      <footer className="epl-footer">
         <div className="epl-container epl-footer__grid">
           <div>
             <div className="logo" style={{ marginBottom: 12 }}>
@@ -569,31 +806,36 @@ export default function EmployerPage({ onOpenAuth }: Props) {
                 top<span>cv</span>
               </div>
             </div>
-            <p>Công ty Cổ phần TopCV Việt Nam</p>
-            <p>Hotline: 1900 068 889 (Nhánh 1)</p>
-            <p>Email: cskh@topcv.vn</p>
+            <p>
+              Hotline:{' '}
+              <a href={`tel:${HOTLINE}`} style={{ color: 'inherit' }}>
+                {HOTLINE_DISPLAY}
+              </a>
+            </p>
+            <p>
+              Telegram:{' '}
+              <a href={TELEGRAM} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>
+                @cuakeng
+              </a>
+            </p>
           </div>
           <div>
             <h4>Giải pháp</h4>
-            <a href="#giai-phap">Đăng tin tuyển dụng</a>
-            <a href="#giai-phap">Tìm kiếm CV</a>
-            <a href="#pro">TopCV Pro</a>
-            <a href="#ai">Toppy AI</a>
+            <Link to="/tuyendung/dang-tin">Đăng tin tuyển dụng</Link>
+            <Link to="/tuyendung/tin-dang">Tin đã đăng</Link>
+            <Link to="/tuyendung/ung-vien">Hồ sơ ứng viên</Link>
+            <a href="#giai-phap">Tổng quan giải pháp</a>
           </div>
           <div>
             <h4>Hỗ trợ</h4>
             <a href="#ho-tro">Câu hỏi thường gặp</a>
             <a href="#tu-van">Nhận tư vấn</a>
             <Link to="/">Dành cho người tìm việc</Link>
-          </div>
-          <div>
-            <h4>Địa chỉ</h4>
-            <p>HN: Tòa FS - GoldSeason, 47 Nguyễn Tuân, Thanh Xuân</p>
-            <p>HCM: Tòa nhà Dali, 24C Phan Đăng Lưu, Gia Định</p>
+            <Link to="/viec-lam">Xem việc đang tuyển</Link>
           </div>
         </div>
         <div className="epl-container epl-footer__bottom">
-          © {new Date().getFullYear()} TopCV Vietnam JSC · ĐKKD: 0107307178
+          © {new Date().getFullYear()} TopCV · Tammi Jobs demo
         </div>
       </footer>
     </div>

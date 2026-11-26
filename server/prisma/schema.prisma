@@ -1,0 +1,730 @@
+// Tammi Jobs — logical schema from T03 Data Dictionary (PROPOSED → implementation baseline)
+// Source: Tammi_Jobs_T03_Data_Dictionary_v1.0_DRAFT
+// Notes: enums/types are engineering choices for MVP Core; not "approved physical schema".
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountType {
+  Candidate
+  Employer
+  CmsStaff
+}
+
+enum AccountStatus {
+  Active
+  Suspended
+  Locked
+}
+
+enum VerificationStatus {
+  Unverified
+  Pending
+  Verified
+  Rejected
+  NeedMoreInfo
+}
+
+enum MembershipRole {
+  Owner
+  Admin
+  HR
+  Accountant
+}
+
+enum MembershipStatus {
+  Active
+  Invited
+  Revoked
+}
+
+enum KycReviewStatus {
+  Draft
+  Submitted
+  InReview
+  Approved
+  Rejected
+  NeedMoreInfo
+}
+
+enum CvSourceType {
+  Builder
+  Upload
+}
+
+enum CvDraftStatus {
+  Draft
+  Ready
+  Archived
+}
+
+enum PostingStatus {
+  Draft
+  PendingReview
+  Published
+  Paused
+  Closed
+  Expired
+  Rejected
+}
+
+enum RevisionStatus {
+  Draft
+  PendingReview
+  Approved
+  Rejected
+  Superseded
+}
+
+enum RiskResult {
+  Pass
+  Flag
+  Error
+}
+
+enum ApplicationStatus {
+  Submitted
+  Viewed
+  Screening
+  Interview
+  Offer
+  Hired
+  Rejected
+  WithdrawnSystem
+}
+
+enum InterviewMode {
+  Online
+  Offline
+}
+
+enum InterviewStatus {
+  Scheduled
+  Completed
+  Cancelled
+  NoShow
+}
+
+enum InviteStatus {
+  Pending
+  Accepted
+  Declined
+}
+
+enum OrderStatus {
+  Created
+  AwaitingTransfer
+  EvidenceUploaded
+  UnderReview
+  Activated
+  Rejected
+  Cancelled
+}
+
+enum SubscriptionStatus {
+  Pending
+  Active
+  Expired
+  Cancelled
+}
+
+enum NotificationChannel {
+  Jobs
+  Email
+  Tammi
+}
+
+enum DeliveryStatus {
+  Queued
+  Sent
+  Failed
+  Skipped
+}
+
+model IdentityAccount {
+  id                   String        @id @default(cuid())
+  accountType          AccountType
+  phone                String        @unique
+  email                String?
+  passwordHash         String?
+  authMethods          String        @default("otp")
+  authProviderSubject  String?
+  accountStatus        AccountStatus @default(Active)
+  createdAt            DateTime      @default(now())
+  lastLoginAt          DateTime?
+  updatedAt            DateTime      @updatedAt
+
+  candidateProfile     CandidateProfile?
+  employerMemberships  EmployerMembership[]
+  notifications        Notification[]
+  tammiLinks           TammiIdentityLink[]
+  auditEvents          AuditEvent[]
+  otpChallenges        OtpChallenge[]
+  consultLeads         ConsultLead[]
+
+  @@index([accountType, phone])
+}
+
+model OtpChallenge {
+  id        String   @id @default(cuid())
+  accountId String?
+  phone     String
+  codeHash  String
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  account IdentityAccount? @relation(fields: [accountId], references: [id])
+
+  @@index([phone, consumed])
+}
+
+model CandidateProfile {
+  id                  String   @id @default(cuid())
+  accountId           String   @unique
+  displayName         String?
+  headline            String?
+  dateOfBirth         DateTime?
+  gender              String?
+  currentCity         String?
+  preferredLocations  String   @default("[]")
+  preferredIndustries String   @default("[]")
+  expectedSalaryMin   Int?
+  expectedSalaryMax   Int?
+  experienceYears     Float?
+  profileUpdatedAt    DateTime @default(now())
+  createdAt           DateTime @default(now())
+
+  account       IdentityAccount  @relation(fields: [accountId], references: [id])
+  cvs           CVDocument[]
+  consents      ConsentRecord[]
+  applications  Application[]
+  invitations   CandidateInvitation[]
+  contactAccess CandidateContactAccess[]
+  savedJobs     SavedJob[]
+}
+
+model EmployerTenant {
+  id                 String             @id @default(cuid())
+  legalName          String
+  taxCode            String?
+  representative     String?
+  verificationStatus VerificationStatus @default(Unverified)
+  brandName          String?
+  description        String?
+  logoUrl            String?
+  statusReason       String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  locations     EmployerLocation[]
+  memberships   EmployerMembership[]
+  kycCases      EmployerKYC[]
+  jobPostings   JobPosting[]
+  subscriptions Subscription[]
+  orders        Order[]
+  pipelineStatuses PipelineStatus[]
+  invitations   CandidateInvitation[]
+  contactAccess CandidateContactAccess[]
+}
+
+model EmployerLocation {
+  id           String  @id @default(cuid())
+  employerId   String
+  label        String
+  address      String?
+  provinceCode String?
+  active       Boolean @default(true)
+
+  employer    EmployerTenant @relation(fields: [employerId], references: [id])
+  jobPostings JobPosting[]
+}
+
+model EmployerMembership {
+  id               String           @id @default(cuid())
+  employerId       String
+  employerAccountId String
+  role             MembershipRole
+  membershipStatus MembershipStatus @default(Active)
+  invitedBy        String?
+  revokedBy        String?
+  revokedAt        DateTime?
+  createdAt        DateTime         @default(now())
+
+  employer EmployerTenant  @relation(fields: [employerId], references: [id])
+  account  IdentityAccount @relation(fields: [employerAccountId], references: [id])
+
+  assignedApplications Application[] @relation("AssignedHr")
+
+  @@unique([employerId, employerAccountId])
+  @@index([employerAccountId])
+}
+
+model EmployerKYC {
+  id                     String          @id @default(cuid())
+  employerId             String
+  documentRefs           String          @default("[]")
+  reviewStatus           KycReviewStatus @default(Draft)
+  reviewerId             String?
+  reviewNote             String?
+  decisionAt             DateTime?
+  evidenceRetentionPolicy String         @default("default")
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  employer EmployerTenant @relation(fields: [employerId], references: [id])
+}
+
+model CVTemplate {
+  id              String  @id @default(cuid())
+  code            String  @unique
+  templateName    String
+  templateVersion String  @default("1.0")
+  schemaRef       String  @default("basic")
+  isActive        Boolean @default(true)
+  assetRef        String?
+  previewUrl      String?
+
+  documents CVDocument[]
+}
+
+model CVDocument {
+  id               String        @id @default(cuid())
+  candidateId      String
+  sourceType       CvSourceType
+  templateId       String?
+  title            String
+  contentJson      String        @default("{}")
+  fileUrl          String?
+  draftStatus      CvDraftStatus @default(Draft)
+  searchVisibility Boolean       @default(false)
+  uploadMime       String?
+  updatedAt        DateTime      @updatedAt
+  createdAt        DateTime      @default(now())
+  deletedAt        DateTime?
+
+  candidate CandidateProfile @relation(fields: [candidateId], references: [id])
+  template  CVTemplate?      @relation(fields: [templateId], references: [id])
+  snapshots CVSnapshot[]
+}
+
+model CVSnapshot {
+  id                 String   @id @default(cuid())
+  sourceCvId         String
+  candidateId        String
+  snapshotJson       String
+  capturedAt         DateTime @default(now())
+  retentionPolicyId  String   @default("default")
+
+  sourceCv    CVDocument   @relation(fields: [sourceCvId], references: [id])
+  application Application?
+}
+
+model ConsentRecord {
+  id             String    @id @default(cuid())
+  candidateId    String
+  purposeCode    String
+  granted        Boolean
+  grantedAt      DateTime?
+  revokedAt      DateTime?
+  policyVersion  String?
+  captureSurface String    @default("Web")
+  createdAt      DateTime  @default(now())
+
+  candidate CandidateProfile @relation(fields: [candidateId], references: [id])
+
+  @@index([candidateId, purposeCode])
+}
+
+model JobPosting {
+  id                         String        @id @default(cuid())
+  employerId                 String
+  locationId                 String?
+  currentPublishedRevisionId String?       @unique
+  firstPublishedAt           DateTime?
+  expiresAt                  DateTime?
+  postingStatus              PostingStatus @default(Draft)
+  /// Hiện ở khối Việc làm nổi bật (trang chủ). Xem tất cả vẫn lấy mọi tin Published.
+  featuredOnHome             Boolean       @default(false)
+  isFirstPostingForTenant    Boolean       @default(false)
+  renewalCount               Int           @default(0)
+  createdAt                  DateTime      @default(now())
+  updatedAt                  DateTime      @updatedAt
+
+  employer                   EmployerTenant  @relation(fields: [employerId], references: [id])
+  location                   EmployerLocation? @relation(fields: [locationId], references: [id])
+  currentPublishedRevision   JobRevision?    @relation("PublishedRevision", fields: [currentPublishedRevisionId], references: [id])
+  revisions                  JobRevision[]   @relation("JobRevisions")
+  applications               Application[]
+  savedBy                    SavedJob[]
+
+  @@index([postingStatus, expiresAt])
+  @@index([postingStatus, featuredOnHome, firstPublishedAt])
+  @@index([employerId])
+}
+
+model JobRevision {
+  id               String         @id @default(cuid())
+  jobId            String
+  revisionNumber   Int
+  title            String
+  description      String
+  requirements     String         @default("")
+  benefits         String         @default("")
+  employmentType   String         @default("FullTime")
+  salaryMin        Int?
+  salaryMax        Int?
+  salaryCurrency   String         @default("VND")
+  experienceLevel  String?
+  category         String?
+  city             String?
+  contentPayload   String         @default("{}")
+  revisionStatus   RevisionStatus @default(Draft)
+  submittedAt      DateTime?
+  createdAt        DateTime       @default(now())
+
+  job              JobPosting     @relation("JobRevisions", fields: [jobId], references: [id])
+  publishedFor     JobPosting?    @relation("PublishedRevision")
+  riskReviews      JobRiskReview[]
+
+  @@unique([jobId, revisionNumber])
+}
+
+model JobRiskReview {
+  id             String     @id @default(cuid())
+  jobRevisionId  String
+  riskResult     RiskResult
+  ruleSetVersion String     @default("1.0")
+  evaluatedAt    DateTime   @default(now())
+  reviewerId     String?
+  reasonCodes    String     @default("[]")
+
+  revision JobRevision @relation(fields: [jobRevisionId], references: [id])
+}
+
+model Application {
+  id               String            @id @default(cuid())
+  candidateId      String
+  jobId            String
+  employerId       String
+  snapshotId       String            @unique
+  canonicalStatus  ApplicationStatus @default(Submitted)
+  companyStatusId  String?
+  submittedAt      DateTime          @default(now())
+  sourceChannel    String            @default("Web")
+  assignedMemberId String?
+  confirmationCode String            @unique
+
+  candidate      CandidateProfile    @relation(fields: [candidateId], references: [id])
+  job            JobPosting          @relation(fields: [jobId], references: [id])
+  snapshot       CVSnapshot          @relation(fields: [snapshotId], references: [id])
+  companyStatus  PipelineStatus?     @relation(fields: [companyStatusId], references: [id])
+  assignedMember EmployerMembership? @relation("AssignedHr", fields: [assignedMemberId], references: [id])
+  history        ApplicationStatusHistory[]
+  screeningAnswers ApplicationScreeningAnswer[]
+  interviews     Interview[]
+
+  @@unique([candidateId, jobId])
+  @@index([employerId, canonicalStatus])
+}
+
+model ApplicationScreeningAnswer {
+  id            String   @id @default(cuid())
+  applicationId String
+  questionId    String
+  answerValue   String
+  capturedAt    DateTime @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id])
+}
+
+model PipelineStatus {
+  id              String  @id @default(cuid())
+  employerId      String?
+  code            String
+  displayLabel    String
+  canonicalStatus ApplicationStatus
+  sortOrder       Int     @default(0)
+  isActive        Boolean @default(true)
+
+  employer     EmployerTenant? @relation(fields: [employerId], references: [id])
+  applications Application[]
+
+  @@unique([employerId, code])
+}
+
+model ApplicationStatusHistory {
+  id               String   @id @default(cuid())
+  applicationId    String
+  fromStatus       String?
+  toStatus         String
+  changedBy        String
+  changedAt        DateTime @default(now())
+  publicVisibility Boolean  @default(true)
+  note             String?
+
+  application Application @relation(fields: [applicationId], references: [id])
+}
+
+model CandidateInvitation {
+  id               String   @id @default(cuid())
+  candidateId      String
+  employerId       String
+  jobId            String?
+  invitationStatus String   @default("Sent")
+  consentRef       String?
+  message          String?
+  sentAt           DateTime @default(now())
+
+  candidate CandidateProfile @relation(fields: [candidateId], references: [id])
+  employer  EmployerTenant   @relation(fields: [employerId], references: [id])
+}
+
+model CandidateContactAccess {
+  id              String    @id @default(cuid())
+  candidateId     String
+  employerId      String
+  consentId       String?
+  entitlementRef  String?
+  unlockAt        DateTime?
+  quotaEventId    String?
+  accessExpiresAt DateTime?
+  createdAt       DateTime  @default(now())
+
+  candidate CandidateProfile @relation(fields: [candidateId], references: [id])
+  employer  EmployerTenant   @relation(fields: [employerId], references: [id])
+
+  @@unique([candidateId, employerId])
+}
+
+model Interview {
+  id              String          @id @default(cuid())
+  applicationId   String
+  mode            InterviewMode
+  scheduledAt     DateTime
+  durationMinutes Int?
+  locationOrLink  String?
+  inviteStatus    InviteStatus    @default(Pending)
+  interviewStatus InterviewStatus @default(Scheduled)
+  outcome         String?
+  createdBy       String
+  createdAt       DateTime        @default(now())
+
+  application Application        @relation(fields: [applicationId], references: [id])
+  invitees    InterviewInvitee[]
+}
+
+model InterviewInvitee {
+  id                  String    @id @default(cuid())
+  interviewId         String
+  recipientAccountId  String
+  response            String?
+  notifiedAt          DateTime?
+  respondedAt         DateTime?
+
+  interview Interview @relation(fields: [interviewId], references: [id])
+}
+
+model PackagePlan {
+  id             String  @id @default(cuid())
+  code           String  @unique
+  planName       String
+  priceAmount    Int     @default(0)
+  durationDays   Int
+  jobPostQuota   Int
+  cvUnlockQuota  Int
+  hrSeatQuota    Int
+  jobRenewalMax  Int
+  activeVersion  String  @default("1.0")
+  isFree         Boolean @default(false)
+
+  subscriptions Subscription[]
+  orders        Order[]
+}
+
+model Subscription {
+  id            String             @id @default(cuid())
+  employerId    String
+  planId        String
+  status        SubscriptionStatus @default(Pending)
+  startsAt      DateTime?
+  expiresAt     DateTime?
+  activatedBy   String?
+  sourceOrderId String?
+  createdAt     DateTime           @default(now())
+
+  employer EmployerTenant     @relation(fields: [employerId], references: [id])
+  plan     PackagePlan        @relation(fields: [planId], references: [id])
+  ledger   EntitlementLedger[]
+}
+
+model EntitlementLedger {
+  id               String   @id @default(cuid())
+  employerId       String
+  subscriptionId   String
+  entitlementType  String
+  delta            Int
+  balanceAfter     Int
+  correlationRef   String?
+  eventAt          DateTime @default(now())
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id])
+}
+
+model Order {
+  id          String      @id @default(cuid())
+  employerId  String
+  planId      String
+  amount      Int
+  status      OrderStatus @default(Created)
+  createdAt   DateTime    @default(now())
+  activatedAt DateTime?
+  activatedBy String?
+
+  employer  EmployerTenant    @relation(fields: [employerId], references: [id])
+  plan      PackagePlan       @relation(fields: [planId], references: [id])
+  evidences TransferEvidence[]
+}
+
+model TransferEvidence {
+  id                 String   @id @default(cuid())
+  orderId            String
+  uploadRef          String?
+  bankReference      String?
+  verificationStatus String   @default("Pending")
+  verifiedBy         String?
+  verifiedAt         DateTime?
+  createdAt          DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+model Notification {
+  id                 String              @id @default(cuid())
+  recipientId        String
+  eventType          String
+  channel            NotificationChannel
+  title              String
+  body               String
+  deliveryStatus     DeliveryStatus      @default(Queued)
+  providerMessageRef String?
+  lastAttemptAt      DateTime?
+  errorCode          String?
+  createdAt          DateTime            @default(now())
+
+  recipient IdentityAccount @relation(fields: [recipientId], references: [id])
+}
+
+model SupportCase {
+  id              String   @id @default(cuid())
+  caseType        String
+  subjectRef      String
+  status          String   @default("Open")
+  reporterId      String?
+  assignedHandler String?
+  resolution      String?
+  deadlineAt      DateTime?
+  createdAt       DateTime @default(now())
+}
+
+model AuditEvent {
+  id              String   @id @default(cuid())
+  actorAccountId  String
+  tenantId        String?
+  actionCode      String
+  objectRef       String
+  outcome         String
+  occurredAt      DateTime @default(now())
+  traceId         String?
+  metadata        String   @default("{}")
+
+  actor IdentityAccount @relation(fields: [actorAccountId], references: [id])
+
+  @@index([actionCode, occurredAt])
+}
+
+model TammiIdentityLink {
+  id              String    @id @default(cuid())
+  jobsAccountId   String
+  tammiSubject    String?
+  linkStatus      String    @default("Unlinked")
+  linkedAt        DateTime?
+  lastVerifiedAt  DateTime?
+
+  account IdentityAccount @relation(fields: [jobsAccountId], references: [id])
+}
+
+model JobsAnalyticsEvent {
+  id         String   @id @default(cuid())
+  eventName  String
+  subjectRef String?
+  employerId String?
+  timestamp  DateTime @default(now())
+  surface    String
+  metadata   String   @default("{}")
+}
+
+model SavedJob {
+  id          String   @id @default(cuid())
+  candidateId String
+  jobId       String
+  createdAt   DateTime @default(now())
+
+  candidate CandidateProfile @relation(fields: [candidateId], references: [id])
+  job       JobPosting       @relation(fields: [jobId], references: [id])
+
+  @@unique([candidateId, jobId])
+}
+
+model CmsStaffProfile {
+  id        String   @id @default(cuid())
+  accountId String   @unique
+  fullName  String
+  roles     String   @default("[\"Moderator\"]")
+  createdAt DateTime @default(now())
+}
+
+/// Thương hiệu nổi bật (Pro Companies) — quản trị CMS, lọc theo ngành
+model FeaturedBrand {
+  id          String   @id @default(cuid())
+  name        String
+  industry    String
+  jobsCount   Int      @default(0)
+  logoUrl     String
+  coverUrl    String?
+  isFeatured  Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([industry, isActive])
+  @@index([isActive, sortOrder])
+}
+
+/// Form tư vấn NTD → CMS quản lý (rate-limit theo account)
+model ConsultLead {
+  id        String   @id @default(cuid())
+  accountId String
+  fullName  String
+  email     String
+  phone     String
+  city      String
+  need      String
+  status    String   @default("New") // New | Contacted | Closed
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  account IdentityAccount @relation(fields: [accountId], references: [id])
+
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
+  @@index([phone, createdAt])
+}

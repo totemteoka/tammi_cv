@@ -1,10 +1,31 @@
-import { useEffect, useState } from 'react'
-import { Search, MapPin, ChevronRight, ChevronLeft } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Search, MapPin, ChevronRight, ChevronLeft, ChevronDown } from 'lucide-react'
 import { categories, banners } from '../data/mockData'
 import { asset } from '../utils/asset'
 
-export default function Hero() {
+const CITY_OPTIONS = [
+  '',
+  'Hà Nội',
+  'TP. Hồ Chí Minh',
+  'Đà Nẵng',
+  'Hải Phòng',
+  'Cần Thơ',
+  'Bình Dương',
+  'Đồng Nai',
+]
+
+type Props = {
+  onSearch?: (payload: { keyword: string; city: string }) => void
+  keyword?: string
+  city?: string
+}
+
+export default function Hero({ onSearch, keyword = '', city = '' }: Props) {
+  const navigate = useNavigate()
   const [slide, setSlide] = useState(0)
+  const [q, setQ] = useState(keyword)
+  const [loc, setLoc] = useState(city)
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -13,8 +34,27 @@ export default function Hero() {
     return () => clearInterval(timer)
   }, [])
 
+  useEffect(() => {
+    setQ(keyword)
+    setLoc(city)
+  }, [keyword, city])
+
   const prev = () => setSlide((s) => (s - 1 + banners.length) % banners.length)
   const next = () => setSlide((s) => (s + 1) % banners.length)
+
+  const goSearch = (payload: { keyword: string; city: string }) => {
+    onSearch?.(payload)
+    const params = new URLSearchParams()
+    if (payload.keyword) params.set('q', payload.keyword)
+    if (payload.city) params.set('city', payload.city)
+    params.set('sort', 'newest')
+    navigate(`/viec-lam?${params.toString()}`)
+  }
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    goSearch({ keyword: q.trim(), city: loc.trim() })
+  }
 
   return (
     <section className="hero">
@@ -22,30 +62,52 @@ export default function Hero() {
         TopCV - Tạo CV, Tìm việc làm, <span>Tuyển dụng hiệu quả</span>
       </h1>
 
-      <div className="search-box">
+      <form className="search-box" onSubmit={submit}>
         <div className="search-box__field">
           <Search />
-          <input type="text" placeholder="Vị trí tuyển dụng, tên công ty" />
+          <input
+            type="text"
+            placeholder="Vị trí tuyển dụng, tên công ty"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            aria-label="Từ khóa tìm việc"
+          />
         </div>
         <div className="search-box__divider" />
-        <div className="search-box__location">
+        <label className="search-box__location">
           <MapPin />
-          Địa điểm
-          <ChevronRight size={14} style={{ marginLeft: 'auto', opacity: 0.5 }} />
-        </div>
-        <button className="btn btn--search">
+          <select
+            value={loc}
+            onChange={(e) => setLoc(e.target.value)}
+            aria-label="Chọn địa điểm"
+          >
+            <option value="">Tất cả địa điểm</option>
+            {CITY_OPTIONS.filter(Boolean).map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={16} className="search-box__caret" aria-hidden />
+        </label>
+        <button className="btn btn--search" type="submit">
           <Search size={18} />
           Tìm kiếm
         </button>
-      </div>
+      </form>
 
       <div className="hero__content">
         <aside className="category-panel">
           {categories.map((cat) => (
-            <a key={cat} href={`#${cat}`} className="category-panel__item">
+            <button
+              key={cat}
+              type="button"
+              className="category-panel__item"
+              onClick={() => goSearch({ keyword: cat, city: loc.trim() })}
+            >
               <span>{cat}</span>
               <ChevronRight />
-            </a>
+            </button>
           ))}
         </aside>
 
