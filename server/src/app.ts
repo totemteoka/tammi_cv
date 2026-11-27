@@ -1,6 +1,8 @@
 import cors from 'cors'
 import express from 'express'
+import fs from 'node:fs'
 import morgan from 'morgan'
+import path from 'node:path'
 import { env } from './config/env.js'
 import { errorHandler } from './middleware/errorHandler.js'
 import adminRoutes from './modules/admin/admin.routes.js'
@@ -15,12 +17,36 @@ import employersRoutes from './modules/employers/employers.routes.js'
 import jobsRoutes from './modules/jobs/jobs.routes.js'
 import notificationsRoutes from './modules/notifications/notifications.routes.js'
 
+/** Optional SPA root (VPS: C:\\thechien\\web\\tammi_cv). Set WEB_STATIC_ROOT to enable /tammi_cv on API port. */
+function mountSpa(app: express.Express) {
+  const root = process.env.WEB_STATIC_ROOT?.trim()
+  if (!root) return
+  const indexHtml = path.join(root, 'index.html')
+  if (!fs.existsSync(indexHtml)) {
+    console.warn('[spa] WEB_STATIC_ROOT set but index.html missing:', indexHtml)
+    return
+  }
+  app.use('/tammi_cv', express.static(root, { index: 'index.html', fallthrough: true }))
+  // Express 5 wildcard
+  app.get('/tammi_cv/{*spaPath}', (_req, res) => {
+    res.sendFile(indexHtml)
+  })
+  console.log('[spa] serving', root, 'at /tammi_cv')
+}
+
 export function createApp() {
   const app = express()
 
+  // Exact-match list from CORS_ORIGIN. `*` => reflect request Origin (needed with credentials).
+  const corsOrigins =
+    env.CORS_ORIGIN === '*'
+      ? true
+      : env.CORS_ORIGIN.split(',')
+          .map((s) => s.trim().replace(/^["']|["']$/g, ''))
+          .filter(Boolean)
   app.use(
     cors({
-      origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
+      origin: corsOrigins,
       credentials: true,
     }),
   )
@@ -149,6 +175,9 @@ export function createApp() {
   app.use('/api/consult', consultRoutes)
   app.use('/api/admin', adminRoutes)
   app.use('/api/notifications', notificationsRoutes)
+
+  // After API routes so /api/* always wins; backup when static :80 is down
+  mountSpa(app)
 
   app.use(errorHandler)
   return app
